@@ -79,7 +79,7 @@ static int score_name(const char *name, const char *q, int qlen) {
 	for (int i = 0; i < qlen; i++) {
 		if (lo(name[i]) != lo(q[i])) goto sub;
 	}
-	if (nlen == qlen) return -1000;
+	return nlen == qlen ? -1000 : 0;
 sub:
 	for (int i = 0; i <= nlen - qlen; i++) {
 		int j = 0;
@@ -94,8 +94,8 @@ sub:
 			last = i; qi++;
 		}
 	}
-	if (!qi) return 10000 + nlen;
-	return (qlen - qi) * 100 + first + gaps * 2 + nlen / 4;
+	if (qi != qlen) return 10000 + nlen;
+	return first + gaps * 2 + nlen / 4;
 }
 
 static int cmp_score(const void *a, const void *b) {
@@ -279,17 +279,16 @@ static void act(int a) {
 static void on_sig(int s) { (void)s; _exit(1); }
 
 static int lock_instance(void) {
-	char p[256];
+	char p[256], b[32] = {0};
 	snprintf(p, sizeof(p), "/tmp/.cast-%u.lock", (unsigned)getuid());
 	int fd = open(p, O_CREAT | O_RDWR, 0600);
 	if (fd < 0) return 1;
 	if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
-		char b[32]; int n = snprintf(b, sizeof(b), "%ld", (long)getpid());
+		int n = snprintf(b, sizeof(b), "%ld", (long)getpid());
 		if (ftruncate(fd, 0) == 0 && write(fd, b, n) >= 0) {}
 		fcntl(fd, F_SETFD, FD_CLOEXEC);
 		return 1;
 	}
-	char b[32] = {0};
 	if (read(fd, b, sizeof(b) - 1) > 0) {
 		pid_t old = (pid_t)atol(b);
 		if (old > 1 && old != getpid()) kill(old, SIGTERM);
@@ -308,28 +307,25 @@ static void setup(void) {
 	fh = font->ascent + font->descent; asc = font->ascent;
 	int lh = fh + PAD_Y * 2;
 	ww = WIN_W > 0 ? WIN_W : 500;
-	wh = lh * (LINES + 1) + BORDER * 2;
-	int wx = (WIN_X == -1) ? (sw - ww) / 2 : (WIN_X == -2) ? 0 : (WIN_X == -3) ? sw - ww - BORDER * 2 : WIN_X;
-	int wy = (WIN_Y == -1) ? (sh - wh) / 2 : (WIN_Y == -2) ? 0 : (WIN_Y == -3) ? sh - wh - BORDER * 2 : WIN_Y;
+	wh = lh * (LINES + 1);
+	int wx = (WIN_X == -1) ? (sw - ww - BORDER * 2) / 2 : (WIN_X == -2) ? 0 : (WIN_X == -3) ? sw - ww - BORDER * 2 : WIN_X;
+	int wy = (WIN_Y == -1) ? (sh - wh - BORDER * 2) / 2 : (WIN_Y == -2) ? 0 : (WIN_Y == -3) ? sh - wh - BORDER * 2 : WIN_Y;
 	xftcol(&c_bg, COL_BG); xftcol(&c_fg, COL_FG); xftcol(&c_input, COL_INPUT); xftcol(&c_prompt, COL_PROMPT);
 	xftcol(&c_sel, COL_SEL); xftcol(&c_sfg, COL_SFG); xftcol(&c_bd, COL_BD); xftcol(&c_cur, COL_CUR);
 	buf = XCreatePixmap(dpy, root, ww, wh, DefaultDepth(dpy, scr));
 	gc = XCreateGC(dpy, buf, 0, NULL);
 	xd = XftDrawCreate(dpy, buf, DefaultVisual(dpy, scr), DefaultColormap(dpy, scr));
 	draw();
-	XSetWindowAttributes wa;
+	XSetWindowAttributes wa = {0};
 	wa.override_redirect = True;
 	wa.background_pixmap = buf;
 	wa.border_pixel = c_bd.pixel;
 	wa.event_mask = ExposureMask | KeyPressMask | ButtonPressMask | VisibilityChangeMask;
 	win = XCreateWindow(dpy, root, wx, wy, ww, wh, BORDER, DefaultDepth(dpy, scr), InputOutput,
 		DefaultVisual(dpy, scr), CWOverrideRedirect | CWBackPixmap | CWBorderPixel | CWEventMask, &wa);
-	Atom wtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False);
-	Atom dialog = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DIALOG", False);
-	Atom state = XInternAtom(dpy, "_NET_WM_STATE", False);
-	Atom above = XInternAtom(dpy, "_NET_WM_STATE_ABOVE", False);
-	Atom sticky = XInternAtom(dpy, "_NET_WM_STATE_STICKY", False);
-	Atom desk = XInternAtom(dpy, "_NET_WM_DESKTOP", False);
+	Atom wtype = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE", False), dialog = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DIALOG", False);
+	Atom state = XInternAtom(dpy, "_NET_WM_STATE", False), above = XInternAtom(dpy, "_NET_WM_STATE_ABOVE", False);
+	Atom sticky = XInternAtom(dpy, "_NET_WM_STATE_STICKY", False), desk = XInternAtom(dpy, "_NET_WM_DESKTOP", False);
 	Atom states[2] = {above, sticky};
 	long all = 0xFFFFFFFF;
 	XChangeProperty(dpy, win, wtype, XA_ATOM, 32, PropModeReplace, (unsigned char *)&dialog, 1);
